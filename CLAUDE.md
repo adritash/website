@@ -59,3 +59,11 @@ src/
 ## Brand Context
 
 Adritash is an enterprise technology consultancy founded by **Dwaipayan Rajguru**. Brand tagline: *"Enterprise Architecture. Cloud Modernization. AI-Powered Transformation."* The three service practices are Consulting (Architecture), AI Solutions (Automation), and Cloud Services (Modernization). Do not refer to Adritash as a personal portfolio — it is a consultancy brand.
+
+## Private portal (`/portal`)
+
+Sign-in-only, read-only project status pages for Adritash and, later, client workspaces. Product code lives in
+`src/portal/` (logic in `lib/`, UI in `components/`) and must not import from the marketing site; `src/app/portal/*`
+and `src/app/api/portal/*` are thin routes. Data arrives as a signed snapshot pushed by the local Relay app
+(`~/Github/relay`). Plain-language rules are in `src/portal/lib/explain.ts`, tested with `npm run test:unit`.
+Setup, configuration and tests: `docs/portal.md`. Never expose GitHub/Jira/Slack tokens to the site or browser.
