@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// Creates a PORTAL_USERS entry: prompts for a password (not echoed), hashes it with scrypt and
-// generates a TOTP secret for an authenticator app. Nothing is sent anywhere or written to disk.
+// Portal onboarding helper. Nothing is sent anywhere or written to disk; copy the output into Vercel.
 //
-//   npm run portal:add-user -- --email you@example.com --name "Raj"
-//   npm run portal:add-user -- --email client@example.com --name "Client" --role client --projects RELAY,adritash/website
-//   add --no-totp to skip the authenticator code (not recommended)
+//   npm run portal:add-user -- --new-secrets
+//       prints PORTAL_SESSION_SECRET and PORTAL_INGEST_SECRET
+//   npm run portal:add-user -- --new-workspace acme --name "Acme Ltd"
+//       prints a PORTAL_WORKSPACES entry with its own ingest secret (one per customer)
+//   npm run portal:add-user -- --email you@example.com --name "Raj" [--workspace adritash] [--role owner] [--platform-admin]
+//   npm run portal:add-user -- --email ana@acme.com --name "Ana" --workspace acme --role viewer [--projects ACME,acme/api]
+//       prompts for a password (not echoed), hashes it with scrypt, creates an authenticator (TOTP) secret
+//       and prints a PORTAL_USERS entry. Add --no-totp to skip the authenticator code (not recommended).
 import { randomBytes, scryptSync } from "node:crypto";
 import { parseArgs } from "node:util";
 
@@ -13,7 +17,10 @@ const { values } = parseArgs({
     email: { type: "string" },
     name: { type: "string" },
     role: { type: "string", default: "owner" },
+    workspace: { type: "string", default: "adritash" },
     projects: { type: "string" },
+    "platform-admin": { type: "boolean", default: false },
+    "new-workspace": { type: "string" },
     "no-totp": { type: "boolean", default: false },
     "new-secrets": { type: "boolean", default: false },
   },
@@ -22,6 +29,21 @@ const { values } = parseArgs({
 if (values["new-secrets"]) {
   console.log(`PORTAL_SESSION_SECRET=${randomBytes(32).toString("base64url")}`);
   console.log(`PORTAL_INGEST_SECRET=${randomBytes(32).toString("base64url")}`);
+  process.exit(0);
+}
+
+if (values["new-workspace"]) {
+  const id = values["new-workspace"].trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)) {
+    console.error("Workspace id: 2-40 lowercase letters, digits or dashes.");
+    process.exit(1);
+  }
+  const ws = { id, name: values.name ?? id, ingestSecret: randomBytes(32).toString("base64url"), timeZone: "Asia/Kolkata", aliases: {} };
+  console.log("Add this object to the PORTAL_WORKSPACES JSON array in Vercel:\n");
+  console.log(JSON.stringify(ws));
+  console.log("\nGive the customer's agent these two settings (in its .env):");
+  console.log(`  SITE_SNAPSHOT_WORKSPACE=${id}`);
+  console.log(`  SITE_SNAPSHOT_SECRET=${ws.ingestSecret}`);
   process.exit(0);
 }
 
@@ -72,22 +94,25 @@ if (password !== again) { console.error("Passwords did not match."); process.exi
 const salt = randomBytes(16);
 const hash = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
 const email = values.email.trim().toLowerCase();
+const membership = { workspace: values.workspace, role: values.role === "viewer" || values.role === "client" ? "viewer" : "owner" };
+if (values.projects) membership.projects = values.projects.split(",").map((s) => s.trim()).filter(Boolean);
 const user = {
-  id: email.split("@")[0].replace(/[^a-z0-9]/g, "") || "user",
+  id: email.replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "user",
   email,
   name: values.name ?? email,
-  role: values.role === "client" ? "client" : "owner",
   passwordHash: ["scrypt", 16384, 8, 1, salt.toString("base64url"), hash.toString("base64url")].join(":"),
   sessionVersion: 1,
+  memberships: [membership],
 };
-if (values.projects) user.projects = values.projects.split(",").map((s) => s.trim()).filter(Boolean);
+if (values["platform-admin"]) user.platformAdmin = true;
 let totp;
 if (!values["no-totp"]) {
   totp = base32(randomBytes(20));
   user.totpSecret = totp;
 }
 
-console.log("\nAdd this object to the PORTAL_USERS JSON array (Vercel → Settings → Environment Variables, mark it Sensitive):\n");
+console.log("\nAdd this object to the PORTAL_USERS JSON array (Vercel → Settings → Environment Variables, mark it Sensitive).");
+console.log("To give an existing person access to another workspace, add a membership to their entry instead.\n");
 console.log(JSON.stringify(user));
 if (totp) {
   const label = encodeURIComponent(`ADRITASH Portal:${email}`);

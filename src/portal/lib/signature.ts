@@ -2,8 +2,8 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Relay signs each push with HMAC-SHA256 over `${timestamp}.${body}` using PORTAL_INGEST_SECRET,
- * which lives only in Relay's .env and in Vercel. The secret itself is never sent, and the
+ * The agent (Relay) signs each push with HMAC-SHA256 over `${timestamp}.${body}` using its workspace's
+ * ingest secret, which lives only in the agent's .env and in Vercel. The secret itself is never sent, and the
  * timestamp window stops an intercepted request from being replayed later.
  */
 export const MAX_CLOCK_SKEW_SECONDS = 300;
